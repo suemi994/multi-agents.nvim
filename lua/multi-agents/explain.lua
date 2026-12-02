@@ -1,6 +1,29 @@
 local M = {}
 local api, fn = vim.api, vim.fn
 
+local function read_selection(first, last, kind, visual)
+  if fn.exists('*getregion') == 1 then
+    return fn.getregion(first, last, { type = kind }), visual
+  end
+
+  -- Use Neovim's Visual yank for multibyte, blockwise, and exclusive selections.
+  local saved_register, unnamed = fn.getreginfo('z'), fn.getreginfo('"')
+  local change_start, change_end = fn.getpos("'["), fn.getpos("']")
+  local view = fn.winsaveview()
+  local keys = visual and '"zy' or 'gv"zy'
+  local ok, err = pcall(vim.cmd, 'silent noautocmd keepjumps normal! ' .. keys)
+  local lines = fn.getreg('z', 1, true)
+  fn.setreg('z', saved_register)
+  fn.setreg('"', unnamed)
+  fn.setpos("'[", change_start)
+  fn.setpos("']", change_end)
+  fn.winrestview(view)
+  if not ok then
+    error(err, 0)
+  end
+  return lines, false
+end
+
 function M.prompt(cmd)
   local buf = api.nvim_get_current_buf()
   if vim.bo[buf].buftype ~= '' then
@@ -22,7 +45,7 @@ function M.prompt(cmd)
       error('ExplainCode: select code or specify a line range', 0)
     end
     line1, line2 = math.min(first[2], last[2]), math.max(first[2], last[2])
-    lines = fn.getregion(first, last, { type = kind })
+    lines, visual = read_selection(first, last, kind, visual)
   else
     line1, line2 = cmd.line1, cmd.line2
     lines = api.nvim_buf_get_lines(buf, line1 - 1, line2, true)

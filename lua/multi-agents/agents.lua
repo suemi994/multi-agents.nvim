@@ -369,7 +369,8 @@ local function explain_code(cmd)
     error('ExplainCode: an explanation is already waiting for the agent', 0)
   end
   if visual then
-    vim.cmd.normal({ args = { vim.keycode('<Esc>') }, bang = true })
+    local escape = api.nvim_replace_termcodes('<Esc>', true, false, true)
+    vim.cmd.normal({ args = { escape }, bang = true })
   end
   if agent then
     local win = vim.fn.win_findbuf(agent.buf)[1]
