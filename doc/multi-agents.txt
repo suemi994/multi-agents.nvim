@@ -64,6 +64,9 @@ COMMANDS                                                *multi-agents-commands*
     also run :'<,'>ExplainCode from Visual mode or specify a line range such as
     :10,20ExplainCode.
 
+    To run directly from Visual mode without opening the command line: >vim
+        xnoremap <leader>ae <Cmd>ExplainCode<CR>
+<
     The prompt starts with "请为我解释这段代码:" and gives the absolute file path
     and line range. A selection of up to 20 lines and 2,000 bytes includes
     the code and is submitted with any existing text in the agent's input.

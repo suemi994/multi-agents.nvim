@@ -86,6 +86,13 @@ from Visual mode with `:'<,'>ExplainCode`, or give a line range such as
 reopening it in its saved layout if hidden. The prompt starts with
 `请为我解释这段代码:` and includes the absolute file path and line range.
 
+To run it directly from Visual mode, add this mapping and press `<leader>ae`
+with the code selected. `<Cmd>` runs the command without opening the command line.
+
+```lua
+vim.keymap.set('x', '<leader>ae', '<Cmd>ExplainCode<CR>', { desc = 'Explain selected code' })
+```
+
 Selections of up to 20 lines and 2,000 bytes include the code and are submitted
 automatically, including any existing text in the agent's input. Longer
 selections paste the location as a draft for you to send. Save the file first
