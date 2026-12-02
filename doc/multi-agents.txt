@@ -58,6 +58,22 @@ COMMANDS                                                *multi-agents-commands*
     Show or hide the specified or selected agent. With no live agents and no
     argument, open a new one.
 
+:[range]ExplainCode                                               *:ExplainCode*
+    Ask the selected agent to explain a code selection. Select with v, V, or
+    CTRL-V, press <Esc>, then run :ExplainCode in the source buffer. You can
+    also run :'<,'>ExplainCode from Visual mode or specify a line range such as
+    :10,20ExplainCode.
+
+    The prompt starts with "请为我解释这段代码:" and gives the absolute file path
+    and line range. A selection of up to 20 lines and 2,000 bytes includes
+    the code and is submitted with any existing text in the agent's input.
+    For longer selections, the location is pasted as a draft. Save the file
+    before referring to unsaved changes in a long selection.
+
+    Show and focus the selected agent window. A hidden agent reopens in
+    its saved layout. With no session, start the configured default agent.
+    Use an agent CLI that supports bracketed paste.
+
                                                                *:ReshapeAgent*
 :ReshapeAgent [BufferName] [mode] [--layout width,height]
     Change an agent window to float, vertical, or horizontal, keeping its
