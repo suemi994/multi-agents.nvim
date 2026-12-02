@@ -72,12 +72,27 @@ Agent terminals are unlisted and floating agent windows use the editor's Normal 
 | `:ListAgent` | List one live agent per row in a float. Each row starts with `[buffer name]` and the full command, followed by the layout, PID, and local launch time. The current default is marked with `*`. Use ↑/↓ to move, Enter to select, Esc to cancel, and `zh`/`zl` to scroll long rows horizontally. |
 | `:SelectAgent {buffer name, agent name, or PID}` | Set the default agent for commands such as `:ToggleAgent`. Matches the buffer name first, then the agent name, then the process ID. When matching an agent name, selects its earliest live session. |
 | `:ToggleAgent [name or buffer number]` | Show or hide the specified or selected terminal. A name or number makes that terminal the default. With no live agents, the argument-free form creates one. |
+| `:ExplainCode` | Ask the selected agent to explain code from the latest Visual selection or an Ex line range. Opens the configured agent if no session exists. |
 | `:ReshapeAgent [name or buffer number] [mode] [--layout width,height]` | Change an existing terminal to `float`, `vertical`, or `horizontal` while keeping its buffer and job. Omit the name to use the selected agent, or omit the mode to cycle through `float` → `vertical` → `horizontal` → `float`. Hidden agents apply the new layout when shown. |
 | `:CloseAgent [name or buffer number]` | Stop the job and remove the specified or selected buffer. Closing the selected agent selects the next live agent in creation order, wrapping to the first. |
 
 For example, `:OpenAgent --mode float sh -i` starts an interactive shell in a floating window.
 The plugin forwards arguments after the executable to the command. Use a leading `--`
 to end plugin option parsing explicitly. When an agent exits, its buffer is removed automatically.
+
+To explain code, select it with `v`, `V`, or `Ctrl+V`, press Esc, then run
+`:ExplainCode` from the same buffer. You can also run the command directly
+from Visual mode with `:'<,'>ExplainCode`, or give a line range such as
+`:10,20ExplainCode`. The command shows and focuses the selected agent window,
+reopening it in its saved layout if hidden. The prompt starts with
+`请为我解释这段代码:` and includes the absolute file path and line range.
+
+Selections of up to 20 lines and 2,000 bytes include the code and are submitted
+automatically, including any existing text in the agent's input. Longer
+selections paste the location as a draft for you to send. Save the file first
+if the agent needs to read unsaved changes in a long selection. Set
+`opts.command` to an agent CLI that supports bracketed paste when using
+`:ExplainCode` to start a session.
 
 Use `:ReshapeAgent`, `:ReshapeAgent codex`, or `:ReshapeAgent codex vertical`.
 A single mode argument also works for the selected agent unless an agent has that name.

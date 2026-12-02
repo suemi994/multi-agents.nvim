@@ -381,6 +381,83 @@ local function run()
   keys('<Esc>')
   vim.cmd.CloseAgent()
 
+  local source = api.nvim_create_buf(true, false)
+  api.nvim_set_current_buf(source)
+  api.nvim_buf_set_name(source, vim.fn.tempname() .. ' source.lua')
+  local path = api.nvim_buf_get_name(source)
+  api.nvim_buf_set_lines(source, 0, -1, false, { 'xαβy', '  second line', string.rep('x', 2001) })
+
+  local first_input, second_input = vim.fn.tempname(), vim.fn.tempname()
+  local function capture_command(output)
+    local script = [[stty raw -echo; printf '\033[?20'; sleep 0.05; printf '04h'; exec cat > ]]
+    return 'env sh -c ' .. vim.fn.shellescape(script .. vim.fn.shellescape(output))
+  end
+  local function expect_input(path, expected)
+    assert(
+      vim.wait(2000, function()
+        return vim.fn.getfsize(path) >= #expected
+      end),
+      'Timed out waiting for ExplainCode input'
+    )
+    eq(expected, table.concat(vim.fn.readfile(path, 'b'), '\n'))
+  end
+
+  agents.setup({
+    command = capture_command(first_input),
+    window = { mode = 'float', enter_insert = false },
+  })
+  assert(not pcall(vim.cmd.ExplainCode))
+  eq(source, api.nvim_get_current_buf())
+  keys('0lv<Right><Esc>')
+  vim.cmd.ExplainCode()
+  local explained = api.nvim_get_current_buf()
+  assert(explained ~= source and live(explained))
+  local explained_job = vim.b[explained].terminal_job_id
+  local short = '\27[200~请为我解释这段代码:\n' .. path .. ':1-1\n\nαβ\27[201~\r'
+  expect_input(first_input, short)
+
+  local other_agent = agents.open(capture_command(second_input))
+  vim.cmd('SelectAgent ' .. vim.fn.fnamemodify(api.nvim_buf_get_name(explained), ':t'))
+  api.nvim_set_current_win(vim.fn.win_findbuf(source)[1])
+  vim.cmd('3ExplainCode')
+  eq(explained, api.nvim_get_current_buf())
+  eq(explained_job, vim.b[explained].terminal_job_id)
+  assert(not visible(other_agent) and live(other_agent))
+  local long = '\27[200~请为我解释这段代码:\n' .. path .. ':3-3\27[201~'
+  expect_input(first_input, short .. long)
+
+  vim.cmd.ToggleAgent()
+  eq(source, api.nvim_get_current_buf())
+  api.nvim_win_set_cursor(0, { 1, 0 })
+  keys('Vj:ExplainCode<CR>')
+  eq(explained, api.nvim_get_current_buf())
+  local lines = '\27[200~请为我解释这段代码:\n'
+    .. path
+    .. ':1-2\n\nxαβy\n  second line\27[201~\r'
+  expect_input(first_input, short .. long .. lines)
+
+  vim.cmd.ToggleAgent()
+  api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.keymap.set('x', '<F7>', '<Cmd>ExplainCode<CR>', { buffer = source })
+  keys('<C-v>j<Right><F7>')
+  eq(explained, api.nvim_get_current_buf())
+  local block = '\27[200~请为我解释这段代码:\n' .. path .. ':1-2\n\nxα\n  \27[201~\r'
+  expect_input(first_input, short .. long .. lines .. block)
+
+  local agent_win = api.nvim_get_current_win()
+  api.nvim_set_current_win(vim.fn.win_findbuf(source)[1])
+  eq({ agent_win }, vim.fn.win_findbuf(explained))
+  vim.cmd('3ExplainCode')
+  eq(agent_win, api.nvim_get_current_win())
+  eq({ agent_win }, vim.fn.win_findbuf(explained))
+  expect_input(first_input, short .. long .. lines .. block .. long)
+
+  expect_input(second_input, '')
+  vim.cmd.CloseAgent()
+  vim.cmd.CloseAgent()
+  vim.fn.delete(first_input)
+  vim.fn.delete(second_input)
+
   agents.setup({ keymaps = { toggle = { normal = '<F9>', terminal = false } } })
   eq('', vim.fn.maparg('<C-,>', 'n'))
   eq('', vim.fn.maparg('<C-,>', 't'))

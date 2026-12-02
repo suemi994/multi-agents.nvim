@@ -11,6 +11,10 @@ local resize = require('multi-agents.resize')
 ---@field command string
 ---@field started_at integer
 ---@field pid? integer
+---@field job? integer
+---@field bracketed_paste? boolean
+---@field paste_tail? string
+---@field explanation? {prompt: string, submit: boolean}
 ---@field size? {width?: number|string, height?: number|string}
 
 local M = {}
@@ -23,6 +27,19 @@ local toggle_keys = {} ---@type table<string, string>
 local has_split_api = vim.fn.has('nvim-0.10') == 1
 local has_terminal_jobstart = vim.fn.has('nvim-0.11') == 1
 local modes = { 'float', 'vertical', 'horizontal' }
+local shells = {
+  sh = true,
+  bash = true,
+  dash = true,
+  zsh = true,
+  fish = true,
+  ksh = true,
+  csh = true,
+  tcsh = true,
+  nu = true,
+  pwsh = true,
+  ['cmd.exe'] = true,
+}
 
 local function parse_open_args(args)
   local mode = config.window.mode
@@ -79,6 +96,10 @@ local function remove(agent)
   for index, entry in ipairs(agents) do
     if entry == agent then
       table.remove(agents, index)
+      if agent.explanation then
+        agent.explanation = nil
+        vim.notify('ExplainCode: agent closed before the prompt was pasted', vim.log.levels.WARN)
+      end
       if selected == agent then
         selected = agents[index] or agents[1]
       end
@@ -241,6 +262,33 @@ local function activate(agent, win)
   end
 end
 
+local function send_explanation(agent)
+  local request = agent.explanation
+  if not request or not agent.bracketed_paste then
+    return
+  end
+  agent.explanation = nil
+  local input = '\27[200~' .. request.prompt .. '\27[201~'
+  local ok = pcall(api.nvim_chan_send, agent.job, input .. (request.submit and '\r' or ''))
+  if not ok then
+    vim.notify('ExplainCode: unable to paste into the agent terminal', vim.log.levels.WARN)
+  end
+end
+
+local function track_bracketed_paste(agent, data)
+  -- Terminal output callbacks can split an escape sequence across chunks.
+  local output = (agent.paste_tail or '') .. table.concat(data, '\n')
+  agent.paste_tail = output:sub(-7)
+  for mode in output:gmatch('\27%[%?2004([hl])') do
+    agent.bracketed_paste = mode == 'h'
+  end
+  if agent.bracketed_paste and agent.explanation then
+    vim.schedule(function()
+      send_explanation(agent)
+    end)
+  end
+end
+
 function M.open(args, forced_mode)
   local mode, command = parse_open_args(args)
   mode = forced_mode or mode
@@ -265,6 +313,9 @@ function M.open(args, forced_mode)
       local opts = {
         cwd = cwd,
         env = next(config.env) and config.env or nil,
+        on_stdout = function(_, data)
+          track_bracketed_paste(agent, data)
+        end,
         on_exit = vim.schedule_wrap(function()
           close(agent)
         end),
@@ -278,6 +329,7 @@ function M.open(args, forced_mode)
     if job <= 0 then
       error('Unable to start terminal job', 0)
     end
+    agent.job = job
     local has_pid, pid = pcall(vim.fn.jobpid, job)
     if has_pid and pid > 0 then
       agent.pid = pid
@@ -303,6 +355,46 @@ function M.open(args, forced_mode)
   table.insert(agents, agent)
   activate(agent, win_or_err)
   return buf
+end
+
+local function explain_code(cmd)
+  local prompt, submit, visual = require('multi-agents.explain').prompt(cmd)
+  local agent = selected
+  local command = agent and agent.command or vim.trim(config.command)
+  local executable = get_agent_name(command):match('[^/\\]+$')
+  if command == vim.o.shell or shells[executable] then
+    error('ExplainCode: select an agent CLI or set opts.command to one', 0)
+  end
+  if agent and agent.explanation then
+    error('ExplainCode: an explanation is already waiting for the agent', 0)
+  end
+  if visual then
+    vim.cmd.normal({ args = { vim.keycode('<Esc>') }, bang = true })
+  end
+  if agent then
+    local win = vim.fn.win_findbuf(agent.buf)[1]
+    if win then
+      api.nvim_set_current_win(win)
+    else
+      win = open_window(agent, agent.mode, true, agent.size)
+    end
+    activate(agent, win)
+  else
+    agent = find_agent(tostring(M.open()))
+  end
+
+  local request = { prompt = prompt, submit = submit }
+  agent.explanation = request
+  if agent.bracketed_paste then
+    send_explanation(agent)
+  else
+    vim.defer_fn(function()
+      if agent.explanation == request then
+        agent.explanation = nil
+        vim.notify('ExplainCode: agent did not enable bracketed paste', vim.log.levels.WARN)
+      end
+    end, 10000)
+  end
 end
 
 function M.toggle(name)
@@ -584,6 +676,10 @@ function M.setup(opts)
   api.nvim_create_user_command('ToggleAgent', function(cmd)
     M.toggle(cmd.args)
   end, { nargs = '?', complete = complete_names, desc = 'Toggle a terminal agent' })
+  api.nvim_create_user_command('ExplainCode', explain_code, {
+    range = true,
+    desc = 'Ask the selected agent to explain code',
+  })
   api.nvim_create_user_command('ReshapeAgent', function(cmd)
     local args, layout = cmd.fargs, nil
     local option = vim.fn.index(args, '--layout') + 1
